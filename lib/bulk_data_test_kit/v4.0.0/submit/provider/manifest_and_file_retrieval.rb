@@ -108,19 +108,25 @@ module BulkDataTestKit
             run do
               submit_requests = load_tagged_requests Provider::SUBMIT_TAG
               completed_submissions = valid_completed_submission_parameters(submit_requests)
-              expected_manifest_count = completed_submissions.sum do |parameters|
-                parameters.parameter.count do |parameter|
-                  parameter.name == 'manifestUrl' && parameter.valueUrl.present?
+              expected_manifest_urls = completed_submissions.flat_map do |parameters|
+                parameters.parameter.filter_map do |parameter|
+                  parameter.valueUrl if parameter.name == 'manifestUrl' && parameter.valueUrl.present?
                 end
               end
 
-              skip_if expected_manifest_count.zero?, 'No manifest URLs were submitted'
+              skip_if expected_manifest_urls.empty?, 'No manifest URLs were submitted'
 
               manifest_requests = load_tagged_requests Provider::MANIFEST_TAG
+              manifest_requests.select { |request| request.status.to_i == 200 }.each do |request|
+                manifest = JSON.parse(request.response_body)
+                Array(manifest['link']).each do |link|
+                  expected_manifest_urls << link['url'] if link['relation'] == 'next'
+                end
+              end
 
-              assert manifest_requests.count == expected_manifest_count,
-                     "Expected #{expected_manifest_count} manifest retrievals, " \
-                     "but received #{manifest_requests.count}"
+              missing_manifest_urls = expected_manifest_urls.uniq - manifest_requests.map(&:url)
+              assert missing_manifest_urls.empty?,
+                     "Manifests were not retrieved: #{missing_manifest_urls.join(', ')}"
 
               failed_requests = manifest_requests.reject { |request| request.status.to_i == 200 }
               assert failed_requests.empty?,

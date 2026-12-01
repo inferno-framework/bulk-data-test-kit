@@ -29,22 +29,43 @@ module BulkDataTestKit
                 parameter.name == 'oauthMetadataUrl' && parameter.valueUrl.present?
               end&.valueUrl
 
+              file_request_headers = parameters.parameter.each_with_object({}) do |parameter, headers|
+                next unless parameter.name == 'fileRequestHeader'
+
+                name = parameter.part.find { |part| part.name == 'headerName' }&.valueString
+                value = parameter.part.find { |part| part.name == 'headerValue' }&.valueString
+                headers[name] = value if name.present? && !value.nil?
+              end
+
               parameters.parameter.filter_map do |parameter|
                 next unless parameter.name == 'manifestUrl' && parameter.valueUrl.present?
 
-                { manifest_url: parameter.valueUrl, oauth_metadata_url: }
+                { manifest_url: parameter.valueUrl, oauth_metadata_url:, file_request_headers: }
               end
             end
           end
 
           def retrieve_submission(identity)
-            retrieval_contexts(identity).each do |context|
-              retrieve_manifest_and_files(context)
+            contexts = retrieval_contexts(identity)
+            retrieved_manifest_urls = []
+
+            until contexts.empty?
+              context = contexts.shift
+              next if retrieved_manifest_urls.include?(context[:manifest_url])
+
+              manifest = retrieve_manifest_and_files(context)
+              retrieved_manifest_urls << context[:manifest_url]
+
+              Array(manifest[:link]).each do |link|
+                next unless link[:relation] == 'next'
+
+                contexts << context.merge(manifest_url: link[:url])
+              end
             end
           end
 
           def retrieve_manifest_and_files(context)
-            headers = { 'Accept' => 'application/json' }
+            headers = { 'Accept' => 'application/json' }.merge(context[:file_request_headers] || {})
             if context[:oauth_metadata_url]
               headers['Authorization'] = "Bearer #{access_token(context[:oauth_metadata_url])}"
             end
@@ -54,7 +75,7 @@ module BulkDataTestKit
             manifest = JSON.parse(manifest_request.response_body).deep_symbolize_keys
             raise 'The retrieved manifest was not a JSON object' unless manifest.is_a?(Hash)
 
-            file_headers = { 'Accept' => 'application/fhir+ndjson' }
+            file_headers = { 'Accept' => 'application/fhir+ndjson' }.merge(context[:file_request_headers] || {})
             if context[:oauth_metadata_url] && manifest[:requiresAccessToken]
               file_headers['Authorization'] = "Bearer #{access_token(context[:oauth_metadata_url])}"
             end
@@ -67,6 +88,8 @@ module BulkDataTestKit
               )
               require_success(file_request)
             end
+
+            manifest
           end
 
           def require_success(request)

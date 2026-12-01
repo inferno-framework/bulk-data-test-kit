@@ -46,8 +46,21 @@ module BulkDataTestKit
           end
 
           def retrieve_submission(identity)
-            retrieval_contexts(identity).each do |context|
-              retrieve_manifest_and_files(context)
+            contexts = retrieval_contexts(identity)
+            retrieved_manifest_urls = []
+
+            until contexts.empty?
+              context = contexts.shift
+              next if retrieved_manifest_urls.include?(context[:manifest_url])
+
+              manifest = retrieve_manifest_and_files(context)
+              retrieved_manifest_urls << context[:manifest_url]
+
+              Array(manifest[:link]).each do |link|
+                next unless link[:relation] == 'next'
+
+                contexts << context.merge(manifest_url: link[:url])
+              end
             end
           end
 
@@ -75,6 +88,8 @@ module BulkDataTestKit
               )
               require_success(file_request)
             end
+
+            manifest
           end
 
           def require_success(request)

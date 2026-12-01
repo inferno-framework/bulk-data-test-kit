@@ -65,7 +65,7 @@ module BulkDataTestKit
           end
 
           def retrieve_manifest_and_files(context)
-            headers = { 'Accept' => 'application/json' }
+            headers = { 'Accept' => 'application/json' }.merge(context[:file_request_headers] || {})
             if context[:oauth_metadata_url]
               headers['Authorization'] = "Bearer #{access_token(context[:oauth_metadata_url])}"
             end

@@ -182,25 +182,28 @@ module BulkDataTestKit
 
           test do
             id :bulk_data_v400_submit_provider_fhir_base_url
-            title 'Submission Provided optional `fhirBaseUrl` with type `url`'
+            title '`fhirBaseUrl` Is Valid and Present When Required'
 
             description %(
-              This test verifies that a submission included the optional `fhirBaseUrl` parameter, and had type `url`.
+              This test verifies that each submission includes `fhirBaseUrl` when
+              `manifestUrl` is populated, and that each supplied `fhirBaseUrl`
+              has type `url` and contains a value.
             )
-
-            optional
 
             run do
               submissions = load_tagged_requests(SUBMIT_TAG)
-              fhir_base_url_parameters = submissions.flat_map do |request|
-                FHIR.from_contents(request.request_body).parameter
-              end.select do |parameter|
-                parameter.name == 'fhirBaseUrl'
-              end
+              submissions.each do |request|
+                parameters = FHIR.from_contents(request.request_body).parameter
+                fhir_base_url_parameters = parameters.select { |parameter| parameter.name == 'fhirBaseUrl' }
+                manifest_url_present = parameters.any? do |parameter|
+                  parameter.name == 'manifestUrl' && parameter.valueUrl.present?
+                end
 
-              skip_if fhir_base_url_parameters.empty?, 'No submission included the optional `fhirBaseUrl` parameter'
-              assert fhir_base_url_parameters.all? { |parameter| !parameter.valueUrl.nil? },
-                     '`fhirBaseUrl` must have type `url`'
+                assert !manifest_url_present || fhir_base_url_parameters.present?,
+                       '`fhirBaseUrl` is required when `manifestUrl` is populated'
+                assert fhir_base_url_parameters.all? { |parameter| parameter.valueUrl.present? },
+                       '`fhirBaseUrl` must have type `url` and contain a value'
+              end
             end
           end
 
